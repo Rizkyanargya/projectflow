@@ -36,6 +36,10 @@ export default function DashboardPage() {
 
   const [loading, setLoading] = useState(true);
 
+  // State untuk Drag & Drop
+  const [draggedTask, setDraggedTask] = useState(null);
+  const [dragOverColumn, setDragOverColumn] = useState(null);
+
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('user');
@@ -150,7 +154,7 @@ export default function DashboardPage() {
     }
   };
 
-  // Ubah Status Task
+  // Ubah Status Task (via Dropdown)
   const handleChangeStatus = async (taskId, newStatus) => {
     try {
       const res = await api.patch(`/tasks/${taskId}`, { status: newStatus });
@@ -159,6 +163,63 @@ export default function DashboardPage() {
     } catch (err) {
       alert('Gagal mengubah status task');
     }
+  };
+
+  // Handler Drag & Drop
+  const handleDragStart = (e, task) => {
+    setDraggedTask(task);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', task.id);
+  };
+
+  const handleDragOver = (e, columnStatus) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    if (dragOverColumn !== columnStatus) {
+      setDragOverColumn(columnStatus);
+    }
+  };
+
+  const handleDragLeave = () => {
+    setDragOverColumn(null);
+  };
+
+  const handleDrop = async (e, targetStatus) => {
+    e.preventDefault();
+    setDragOverColumn(null);
+
+    if (!draggedTask || draggedTask.status === targetStatus) {
+      setDraggedTask(null);
+      return;
+    }
+
+    // Optimistic UI update: langsung pindahkan di layar
+    const previousTasks = [...tasks];
+    setTasks((prev) =>
+      prev.map((t) =>
+        t.id === draggedTask.id ? { ...t, status: targetStatus } : t
+      )
+    );
+
+    // Simpan perubahan ke backend
+    try {
+      const res = await api.patch(`/tasks/${draggedTask.id}`, {
+        status: targetStatus,
+      });
+      const updated = res.data.data.task;
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (err) {
+      console.error('Gagal memindahkan task:', err);
+      alert('Gagal memindahkan task');
+      setTasks(previousTasks);
+    } finally {
+      setDraggedTask(null);
+    }
+  };
+
+  const handleDragEnd = () => {
+    setDraggedTask(null);
+    setDragOverColumn(null);
   };
 
   // Hapus Task
@@ -310,8 +371,22 @@ export default function DashboardPage() {
             <div style={styles.board}>
               {STATUS_COLUMNS.map((col) => {
                 const colTasks = tasks.filter((t) => t.status === col.key);
+                const isOver = dragOverColumn === col.key;
                 return (
-                  <div key={col.key} style={styles.column}>
+                  <div
+                    key={col.key}
+                    onDragOver={(e) => handleDragOver(e, col.key)}
+                    onDragLeave={handleDragLeave}
+                    onDrop={(e) => handleDrop(e, col.key)}
+                    style={{
+                      ...styles.column,
+                      border: isOver
+                        ? `2px dashed ${col.color}`
+                        : '2px solid transparent',
+                      background: isOver ? '#dbeafe' : '#e2e8f0',
+                      transition: 'background 0.15s ease, border-color 0.15s ease',
+                    }}
+                  >
                     <div style={styles.colHeader}>
                       <span
                         style={{
@@ -328,8 +403,21 @@ export default function DashboardPage() {
                         const badge =
                           PRIORITY_COLORS[task.priority] ||
                           PRIORITY_COLORS.MEDIUM;
+                        const isDragging = draggedTask?.id === task.id;
                         return (
-                          <div key={task.id} style={styles.card}>
+                          <div
+                            key={task.id}
+                            draggable
+                            onDragStart={(e) => handleDragStart(e, task)}
+                            onDragEnd={handleDragEnd}
+                            style={{
+                              ...styles.card,
+                              cursor: 'grab',
+                              opacity: isDragging ? 0.45 : 1,
+                              transform: isDragging ? 'scale(0.98)' : 'none',
+                              transition: 'opacity 0.15s ease, transform 0.15s ease',
+                            }}
+                          >
                             <div style={styles.cardTop}>
                               <span
                                 style={{
