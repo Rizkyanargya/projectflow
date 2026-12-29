@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../api/axios';
-import { Plus, LogOut, Trash2, FolderKanban, Layers } from 'lucide-react';
+import { Plus, LogOut, Trash2, FolderKanban, Layers, Pencil, X } from 'lucide-react';
 
 const STATUS_COLUMNS = [
   { key: 'TODO', label: 'To Do', color: '#64748b' },
@@ -39,6 +39,14 @@ export default function DashboardPage() {
   // State untuk Drag & Drop
   const [draggedTask, setDraggedTask] = useState(null);
   const [dragOverColumn, setDragOverColumn] = useState(null);
+
+  // State untuk Modal Edit Task
+  const [editingTask, setEditingTask] = useState(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDesc, setEditDesc] = useState('');
+  const [editPriority, setEditPriority] = useState('MEDIUM');
+  const [editStatus, setEditStatus] = useState('TODO');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
@@ -162,6 +170,42 @@ export default function DashboardPage() {
       setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
     } catch (err) {
       alert('Gagal mengubah status task');
+    }
+  };
+
+  // Buka Modal Edit Task
+  const openEditModal = (task) => {
+    setEditingTask(task);
+    setEditTitle(task.title || '');
+    setEditDesc(task.description || '');
+    setEditPriority(task.priority || 'MEDIUM');
+    setEditStatus(task.status || 'TODO');
+  };
+
+  // Tutup Modal Edit Task
+  const closeEditModal = () => {
+    setEditingTask(null);
+    setSavingEdit(false);
+  };
+
+  // Simpan Perubahan Edit Task
+  const handleSaveEdit = async (e) => {
+    e.preventDefault();
+    if (!editingTask || !editTitle.trim()) return;
+    setSavingEdit(true);
+    try {
+      const res = await api.patch(`/tasks/${editingTask.id}`, {
+        title: editTitle.trim(),
+        description: editDesc.trim(),
+        priority: editPriority,
+        status: editStatus,
+      });
+      const updated = res.data.data.task;
+      setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      closeEditModal();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Gagal memperbarui task');
+      setSavingEdit(false);
     }
   };
 
@@ -428,13 +472,22 @@ export default function DashboardPage() {
                               >
                                 {task.priority}
                               </span>
-                              <button
-                                onClick={() => handleDeleteTask(task.id)}
-                                style={styles.delBtn}
-                                title="Hapus task"
-                              >
-                                <Trash2 size={14} />
-                              </button>
+                              <div style={styles.cardActions}>
+                                <button
+                                  onClick={() => openEditModal(task)}
+                                  style={styles.actionBtn}
+                                  title="Edit task"
+                                >
+                                  <Pencil size={13} />
+                                </button>
+                                <button
+                                  onClick={() => handleDeleteTask(task.id)}
+                                  style={styles.delBtn}
+                                  title="Hapus task"
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              </div>
                             </div>
                             <p style={styles.cardTitle}>{task.title}</p>
                             {task.description && (
@@ -464,6 +517,86 @@ export default function DashboardPage() {
           </>
         )}
       </main>
+
+      {/* Modal Edit Task */}
+      {editingTask && (
+        <div style={styles.modalOverlay} onClick={closeEditModal}>
+          <div style={styles.modalBox} onClick={(e) => e.stopPropagation()}>
+            <div style={styles.modalHeader}>
+              <h3 style={styles.modalTitle}>Edit Task</h3>
+              <button onClick={closeEditModal} style={styles.closeBtn}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEdit} style={styles.modalForm}>
+              <label style={styles.label}>Judul Task</label>
+              <input
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                required
+                style={styles.modalInput}
+              />
+
+              <label style={styles.label}>Deskripsi</label>
+              <textarea
+                value={editDesc}
+                onChange={(e) => setEditDesc(e.target.value)}
+                placeholder="Tambahkan detail task..."
+                rows={3}
+                style={styles.modalTextarea}
+              />
+
+              <div style={styles.modalRow}>
+                <div style={styles.modalCol}>
+                  <label style={styles.label}>Status</label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value)}
+                    style={styles.modalSelect}
+                  >
+                    {STATUS_COLUMNS.map((s) => (
+                      <option key={s.key} value={s.key}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={styles.modalCol}>
+                  <label style={styles.label}>Prioritas</label>
+                  <select
+                    value={editPriority}
+                    onChange={(e) => setEditPriority(e.target.value)}
+                    style={styles.modalSelect}
+                  >
+                    <option value="LOW">Low</option>
+                    <option value="MEDIUM">Medium</option>
+                    <option value="HIGH">High</option>
+                    <option value="URGENT">Urgent</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={styles.modalFooter}>
+                <button
+                  type="button"
+                  onClick={closeEditModal}
+                  style={styles.cancelBtn}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingEdit}
+                  style={styles.saveBtn}
+                >
+                  {savingEdit ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -645,6 +778,14 @@ const styles = {
     alignItems: 'center',
     marginBottom: '0.45rem',
   },
+  cardActions: { display: 'flex', alignItems: 'center', gap: '0.25rem' },
+  actionBtn: {
+    background: 'transparent',
+    border: 'none',
+    color: '#64748b',
+    cursor: 'pointer',
+    padding: '0.15rem',
+  },
   badge: {
     fontSize: '0.65rem',
     fontWeight: '700',
@@ -683,5 +824,93 @@ const styles = {
     textAlign: 'center',
     marginTop: '4rem',
     color: '#475569',
+  },
+  // Styles untuk Modal
+  modalOverlay: {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(15, 23, 42, 0.55)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 50,
+    padding: '1rem',
+  },
+  modalBox: {
+    background: '#fff',
+    borderRadius: '12px',
+    width: '100%',
+    maxWidth: '440px',
+    padding: '1.25rem',
+    boxShadow: '0 20px 25px -5px rgba(0,0,0,0.15)',
+  },
+  modalHeader: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: '1rem',
+  },
+  modalTitle: { margin: 0, fontSize: '1.1rem', color: '#0f172a' },
+  closeBtn: {
+    background: 'transparent',
+    border: 'none',
+    color: '#64748b',
+    cursor: 'pointer',
+    display: 'flex',
+  },
+  modalForm: { display: 'flex', flexDirection: 'column', gap: '0.75rem' },
+  label: {
+    fontSize: '0.8rem',
+    fontWeight: '600',
+    color: '#334155',
+    marginBottom: '-0.35rem',
+  },
+  modalInput: {
+    padding: '0.55rem 0.75rem',
+    borderRadius: '8px',
+    border: '1px solid #cbd5e1',
+    fontSize: '0.9rem',
+    fontFamily: 'inherit',
+  },
+  modalTextarea: {
+    padding: '0.55rem 0.75rem',
+    borderRadius: '8px',
+    border: '1px solid #cbd5e1',
+    fontSize: '0.88rem',
+    fontFamily: 'inherit',
+    resize: 'vertical',
+  },
+  modalRow: { display: 'flex', gap: '0.75rem' },
+  modalCol: { flex: 1, display: 'flex', flexDirection: 'column', gap: '0.45rem' },
+  modalSelect: {
+    padding: '0.5rem',
+    borderRadius: '8px',
+    border: '1px solid #cbd5e1',
+    fontSize: '0.85rem',
+    background: '#fff',
+  },
+  modalFooter: {
+    display: 'flex',
+    justifyContent: 'flex-end',
+    gap: '0.5rem',
+    marginTop: '0.5rem',
+  },
+  cancelBtn: {
+    background: '#e2e8f0',
+    color: '#334155',
+    border: 'none',
+    padding: '0.55rem 1rem',
+    borderRadius: '8px',
+    fontWeight: '600',
+    cursor: 'pointer',
+  },
+  saveBtn: {
+    background: '#2563eb',
+    color: '#fff',
+    border: 'none',
+    padding: '0.55rem 1rem',
+    borderRadius: '8px',
+    fontWeight: '600',
+    cursor: 'pointer',
   },
 };
